@@ -1,0 +1,195 @@
+name: Build JARVISH AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create Android project
+        run: |
+          mkdir -p app/src/main/java/com/jarvish/ai app/src/main/res/values
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "JARVISH"
+          include(":app")
+          EOF
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+          }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+          }
+          android {
+              namespace = "com.jarvish.ai"
+              compileSdk = 35
+              defaultConfig {
+                  applicationId = "com.jarvish.ai"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "0.1"
+              }
+              buildFeatures { compose = true }
+          }
+          dependencies {
+              val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+              implementation(composeBom)
+              androidTestImplementation(composeBom)
+              implementation("androidx.activity:activity-compose:1.10.0")
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.ui:ui-tooling-preview")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-extended")
+              debugImplementation("androidx.compose.ui:ui-tooling")
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="JARVISH AI" android:usesCleartextTraffic="true">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/jarvish/ai/MainActivity.kt <<'EOF'
+          package com.jarvish.ai
+
+          import android.content.Intent
+          import android.os.Bundle
+          import android.speech.RecognizerIntent
+          import android.speech.tts.TextToSpeech
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.activity.compose.rememberLauncherForActivityResult
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.Mic
+          import androidx.compose.material.icons.filled.Send
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import java.util.Locale
+
+          class MainActivity : ComponentActivity() {
+              private var tts: TextToSpeech? = null
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  tts = TextToSpeech(this) { status ->
+                      if (status == TextToSpeech.SUCCESS) tts?.language = Locale("hi", "IN")
+                  }
+                  setContent { JarvishScreen(
+                      onSpeak = { text ->
+                          tts?.language = if (text.any { it.code in 0x0900..0x097F }) Locale("hi", "IN") else Locale.US
+                          tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvish")
+                      }
+                  ) }
+              }
+              override fun onDestroy() { tts?.shutdown(); super.onDestroy() }
+          }
+
+          @Composable
+          fun JarvishScreen(onSpeak: (String) -> Unit) {
+              var input by remember { mutableStateOf("") }
+              val messages = remember { mutableStateListOf("JARVISH: नमस्ते! मैं JARVISH हूँ। अभी यह शुरुआती संस्करण है। आप मुझसे हिंदी या English में बात कर सकते हैं।") }
+              val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                  val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                  if (!spoken.isNullOrBlank()) input = spoken
+              }
+              val bg = Brush.verticalGradient(listOf(Color(0xFF071426), Color(0xFF101B35), Color(0xFF050914)))
+              MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF42D9FF), background = Color(0xFF071426), surface = Color(0xFF14243B))) {
+                  Column(Modifier.fillMaxSize().background(bg).padding(18.dp)) {
+                      Text("J A R V I S H", color = Color(0xFF54DFFF), fontSize = 27.sp)
+                      Text("PERSONAL AI ASSISTANT  •  BETA", color = Color.LightGray, fontSize = 11.sp)
+                      Spacer(Modifier.height(22.dp))
+                      Box(Modifier.fillMaxWidth().weight(1f).background(Color(0x331A9EC2), RoundedCornerShape(22.dp)).padding(14.dp)) {
+                          LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                              items(messages) { msg ->
+                                  Text(msg, color = Color.White, modifier = Modifier.fillMaxWidth().background(Color(0x55243D5A), RoundedCornerShape(14.dp)).padding(14.dp))
+                              }
+                          }
+                      }
+                      Spacer(Modifier.height(12.dp))
+                      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), placeholder = { Text("Ask JARVISH…", color = Color.LightGray) }, maxLines = 3)
+                          IconButton(onClick = {
+                              val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                  putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                                  putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to JARVISH")
+                              }
+                              speech.launch(intent)
+                          }) { Icon(Icons.Default.Mic, contentDescription = "Voice input", tint = Color(0xFF54DFFF)) }
+                          IconButton(onClick = {
+                              val q = input.trim()
+                              if (q.isNotEmpty()) {
+                                  messages.add("YOU: $q")
+                                  val answer = "मैंने आपका संदेश समझ लिया। इस शुरुआती संस्करण में AI सर्वर अभी कनेक्ट नहीं है। अगले चरण में सुरक्षित AI कनेक्शन जोड़ा जाएगा।"
+                                  messages.add("JARVISH: $answer")
+                                  onSpeak(answer)
+                                  input = ""
+                              }
+                          }) { Icon(Icons.Default.Send, contentDescription = "Send", tint = Color(0xFF54DFFF)) }
+                      }
+                      Text("Voice input uses your phone's speech service. Always-on wake word and AI connection are not enabled yet.", color = Color.LightGray, fontSize = 10.sp)
+                  }
+              }
+          }
+          EOF
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVISH-AI-debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
